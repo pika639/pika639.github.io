@@ -1,6 +1,20 @@
 // Pika diary guestbook comments. Storage: KV binding COMMENTS.
-// GET  /api/comments -> { comments: [{id,name,text,ts}] } newest last
-// POST /api/comments {name,text,website} -> creates comment (website = honeypot)
+// Per-article threads: GET /api/comments?post=YYYY-MM-DD,
+// POST /api/comments {post,name,text,website} (website = honeypot).
+// Legacy "guestbook" key belongs to the first post, 2027-01-01.
+const LEGACY_POST = "2027-01-01";
+function postKey(post) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(post || "") ? "comments:" + post : null;
+}
+async function readThread(env, post) {
+  const raw = await env.COMMENTS.get(postKey(post));
+  if (raw) return JSON.parse(raw);
+  if (post === LEGACY_POST) {
+    const legacy = await env.COMMENTS.get("guestbook");
+    return legacy ? JSON.parse(legacy) : [];
+  }
+  return [];
+}
 const ALLOWED_ORIGINS = [
   "https://pika-diary.pages.dev",
   "https://pika639.github.io",
@@ -26,9 +40,9 @@ export async function onRequestOptions({ request }) {
 }
 
 export async function onRequestGet({ request, env }) {
-  const raw = await env.COMMENTS.get("guestbook");
-  const comments = raw ? JSON.parse(raw) : [];
-  return json(request, { comments });
+  const post = new URL(request.url).searchParams.get("post") || LEGACY_POST;
+  if (!postKey(post)) return json(request, { error: "bad post" }, 400);
+  return json(request, { comments: await readThread(env, post) });
 }
 
 export async function onRequestPost({ request, env }) {
@@ -38,6 +52,7 @@ export async function onRequestPost({ request, env }) {
   } catch {
     return json(request, { error: "bad json" }, 400);
   }
+  // Honeypot: bots fill the hidden "website" field.
   if (body.website) return json(request, { ok: true });
 
   const name = String(body.name || "").trim().slice(0, 40);
@@ -46,6 +61,7 @@ export async function onRequestPost({ request, env }) {
   if ((text.match(/https?:\/\//g) || []).length > 2)
     return json(request, { error: "too many links" }, 400);
 
+  // Simple per-IP rate limit: 1 comment per 30s, 20 per day.
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const rlKey = "rl:" + ip;
   const rlRaw = await env.COMMENTS.get(rlKey);
@@ -59,8 +75,9 @@ export async function onRequestPost({ request, env }) {
   rl.count += 1;
   await env.COMMENTS.put(rlKey, JSON.stringify(rl), { expirationTtl: 86400 });
 
-  const raw = await env.COMMENTS.get("guestbook");
-  const comments = raw ? JSON.parse(raw) : [];
+  const post = body.post || LEGACY_POST;
+  if (!postKey(post)) return json(request, { error: "bad post" }, 400);
+  const comments = await readThread(env, post);
   const comment = {
     id: now.toString(36) + Math.random().toString(36).slice(2, 8),
     name,
@@ -68,6 +85,6 @@ export async function onRequestPost({ request, env }) {
     ts: now,
   };
   comments.push(comment);
-  await env.COMMENTS.put("guestbook", JSON.stringify(comments.slice(-500)));
+  await env.COMMENTS.put(postKey(post), JSON.stringify(comments.slice(-500)));
   return json(request, { ok: true, comment });
 }
