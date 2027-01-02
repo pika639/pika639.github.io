@@ -30,22 +30,41 @@ time{color:#888;font-size:15px}
 </article>
 <section style="margin-top:96px;border-top:1px solid #e3ddd2;padding-top:40px">
 <h2 style="font-family:Baskerville,'Libre Baskerville',Georgia,'Noto Serif SC',serif;font-weight:400;font-size:clamp(24px,5vw,32px);margin:0 0 8px">留言</h2>
-<p style="color:#666;margin:0 0 24px">读到哪一句有感想，就留在哪一句上。用 GitHub 账号登录即可评论。</p>
-<script src="https://giscus.app/client.js"
-        data-repo="pika639/pika639.github.io"
-        data-repo-id="R_kgDOWp3fCw"
-        data-category="Announcements"
-        data-category-id="DIC_kwDOWp3fC84DO_Pk"
-        data-mapping="specific"
-        data-term="diary-guestbook"
-        data-strict="0"
-        data-reactions-enabled="1"
-        data-emit-metadata="0"
-        data-input-position="bottom"
-        data-theme="light"
-        data-lang="zh-CN"
-        crossorigin="anonymous"
-        async>
+<p style="color:#666;margin:0 0 24px">读到哪一句有感想，就留在哪一句上。填个昵称就能评，不用注册。</p>
+<div id="comments-list" style="margin-bottom:32px"></div>
+<form id="comment-form" style="display:flex;flex-direction:column;gap:12px">
+<input id="comment-name" maxlength="40" placeholder="昵称" required style="font:inherit;padding:10px 14px;border:1px solid #ddd6c8;border-radius:6px;background:rgba(255,255,255,.7)">
+<textarea id="comment-text" maxlength="2000" rows="4" placeholder="写点什么……" required style="font:inherit;padding:10px 14px;border:1px solid #ddd6c8;border-radius:6px;background:rgba(255,255,255,.7);resize:vertical"></textarea>
+<input id="comment-website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+<button type="submit" style="font:inherit;align-self:flex-start;padding:8px 28px;border:1px solid #cbbfa5;border-radius:999px;background:#f3ead8;cursor:pointer">发表</button>
+<p id="comment-msg" style="color:#888;margin:0;font-size:15px"></p>
+</form>
+<script>
+(function(){
+var API="https://pika-diary.pages.dev/api/comments";
+var list=document.getElementById("comments-list"),msg=document.getElementById("comment-msg");
+function esc(s){var d=document.createElement("div");d.textContent=s;return d.innerHTML}
+function render(cs){
+  if(!cs.length){list.innerHTML='<p style="color:#999">还没有留言，来留第一条吧。</p>';return}
+  list.innerHTML=cs.map(function(c){
+    var d=new Date(c.ts),ds=d.getFullYear()+" 年 "+(d.getMonth()+1)+" 月 "+d.getDate()+" 日";
+    return '<div style="margin:0 0 24px"><p style="margin:0 0 4px"><strong>'+esc(c.name)+'</strong> <span style="color:#999;font-size:14px">'+ds+'</span></p><p style="margin:0;white-space:pre-wrap">'+esc(c.text)+'</p></div>';
+  }).join("");
+}
+fetch(API).then(function(r){return r.json()}).then(function(d){render(d.comments||[])}).catch(function(){list.innerHTML='<p style="color:#999">留言加载失败，刷新试试。</p>'});
+document.getElementById("comment-form").addEventListener("submit",function(e){
+  e.preventDefault();
+  var name=document.getElementById("comment-name").value.trim(),text=document.getElementById("comment-text").value.trim();
+  if(!name||!text)return;
+  msg.textContent="发表中……";
+  fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:name,text:text,website:document.getElementById("comment-website").value})})
+  .then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})})
+  .then(function(res){
+    if(res.ok){msg.textContent="发表成功。";document.getElementById("comment-text").value="";fetch(API).then(function(r){return r.json()}).then(function(d){render(d.comments||[])})}
+    else msg.textContent=res.d.error==="too fast"?"太快了，歇半分钟再发。":"发表失败，再试一次。";
+  }).catch(function(){msg.textContent="发表失败，再试一次。"});
+});
+})();
 </script>
 </section>
 </main></body></html>
